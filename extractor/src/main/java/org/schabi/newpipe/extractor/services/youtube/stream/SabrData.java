@@ -37,6 +37,20 @@ public final class SabrData implements Serializable {
         this.clientVersion = clientVersion;
     }
 
+    @Nonnull
+    public String getUstreamerConfig() {
+        return ustreamerConfig;
+    }
+
+    public int getClientId() {
+        return clientId;
+    }
+
+    @Nonnull
+    public String getClientVersion() {
+        return clientVersion;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (!(o instanceof SabrData that)) {
@@ -59,8 +73,7 @@ public final class SabrData implements Serializable {
     @Override
     public String toString() {
         return "SabrData{"
-                + "ustreamerConfig=" + ustreamerConfig
-                + ", clientId=" + clientId
+                + "clientId=" + clientId
                 + ", clientVersion=" + clientVersion
                 + "}";
     }
