@@ -2,6 +2,7 @@ package org.schabi.newpipe.extractor.services.youtube.extractors;
 
 import com.grack.nanojson.JsonObject;
 import com.grack.nanojson.JsonParser;
+import com.grack.nanojson.JsonParserException;
 import com.grack.nanojson.JsonWriter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,10 +18,13 @@ import org.schabi.newpipe.extractor.stream.deliverysource.uri.HttpDeliverySource
 import org.schabi.newpipe.extractor.stream.interfaces.Stream;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -32,11 +36,12 @@ import static org.schabi.newpipe.extractor.ServiceList.YouTube;
 /** Full fetchPage to getStreams path with synthetic responses and no network access. */
 class WebSabrExtractionTest {
     private static final String VIDEO = "testVideo01";
+    private static final String OTHER = "testVideo02";
     private static final String PRIMARY = "https://r1.googlevideo.com/videoplayback?itag=140";
     private static final String SABR = "https://r2.googlevideo.com/videoplayback?expire=4102444800";
     private static final String VERSION = "2.20261201.00.00";
     private final Downloader previous = NewPipe.getDownloader();
-    private final List<String> webRequests = new ArrayList<>();
+    private final List<String> webRequests = new CopyOnWriteArrayList<>();
     private final JsonObject web = response(true);
     private final JsonObject primary = response(false);
     private int webStatus = 200;
@@ -86,14 +91,26 @@ class WebSabrExtractionTest {
                 }
                 if (url.contains("/player?")) {
                     final String body = new String(request.dataToSend(), StandardCharsets.UTF_8);
+                    final String id;
+                    try {
+                        id = JsonParser.object().from(body).getString("videoId");
+                    } catch (final JsonParserException e) {
+                        throw new AssertionError(e);
+                    }
+                    assertTrue(VIDEO.equals(id) || OTHER.equals(id));
                     assertFalse(body.contains("media-" + VIDEO));
+                    assertFalse(body.contains("media-" + OTHER));
                     if (url.startsWith(YoutubeParsingHelper.YOUTUBEI_V1_GAPIS_URL)) {
                         assertFalse(body.contains("web-visitor"));
                         assertFalse(body.contains("serviceIntegrityDimensions"));
-                        return reply(url, 200, JsonWriter.string(primary));
+                        return reply(url, 200,
+                                JsonWriter.string(primary).replace(VIDEO, id));
                     }
                     webRequests.add(body);
-                    return reply(url, webStatus, JsonWriter.string(web));
+                    final String json = JsonWriter.string(web);
+                    return reply(url, webStatus, OTHER.equals(id)
+                            ? json.replace(VIDEO, OTHER).replace("web-config", "second-config")
+                            : json);
                 }
                 throw new AssertionError("Unexpected extractor request");
             }
@@ -113,8 +130,11 @@ class WebSabrExtractionTest {
     }
 
     private List<Stream> extract() throws Exception {
-        final var extractor = YouTube.getStreamExtractor(
-                "https://www.youtube.com/watch?v=" + VIDEO);
+        return extract(VIDEO);
+    }
+
+    private List<Stream> extract(final String id) throws Exception {
+        final var extractor = YouTube.getStreamExtractor("https://www.youtube.com/watch?v=" + id);
         extractor.fetchPage();
         final var streams = extractor.getStreams();
         final var first = assertInstanceOf(HttpDeliverySource.class,
@@ -193,6 +213,49 @@ class WebSabrExtractionTest {
         assertEquals(1, extract().size());
         assertEquals(2, webRequests.size());
         assertFalse(webRequests.get(1).contains("serviceIntegrityDimensions"));
+    }
+
+    @Test
+    void concurrentVideosKeepTheirOwnVisitorTokensAndConfig() throws Exception {
+        // Keep the global version lookup outside the concurrent part of this test.
+        assertEquals(VERSION, YoutubeParsingHelper.getClientVersion());
+        final var ready = new CountDownLatch(2);
+        YoutubeStreamExtractor.setPoTokenProvider(id -> {
+            ready.countDown();
+            try {
+                assertTrue(ready.await(5, TimeUnit.SECONDS), "Both fetches must overlap");
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+            return new PoTokenResult("visitor-" + id, "request-" + id, "media-" + id);
+        });
+
+        final var pool = Executors.newFixedThreadPool(2);
+        try {
+            final var first = pool.submit(() -> extract(VIDEO));
+            final var second = pool.submit(() -> extract(OTHER));
+            final var a = assertInstanceOf(YoutubeSabrStream.class,
+                    first.get(10, TimeUnit.SECONDS).get(1));
+            final var b = assertInstanceOf(YoutubeSabrStream.class,
+                    second.get(10, TimeUnit.SECONDS).get(1));
+            assertEquals("media-" + VIDEO, a.getPoToken());
+            assertEquals("media-" + OTHER, b.getPoToken());
+            assertEquals("web-config", a.getSabrData().getUstreamerConfig());
+            assertEquals("second-config", b.getSabrData().getUstreamerConfig());
+            assertEquals(2, webRequests.size());
+            for (final String request : webRequests) {
+                final var body = JsonParser.object().from(request);
+                final String id = body.getString("videoId");
+                assertEquals("visitor-" + id, body.getObject("context").getObject("client")
+                        .getString("visitorData"));
+                assertEquals("request-" + id, body.getObject("serviceIntegrityDimensions")
+                        .getString("poToken"));
+            }
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+        }
     }
 
     @Test
