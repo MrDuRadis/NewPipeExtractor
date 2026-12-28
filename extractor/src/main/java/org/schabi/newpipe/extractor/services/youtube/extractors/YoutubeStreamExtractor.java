@@ -1057,6 +1057,10 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                 } else {
                     sabrExpiryTimestamp = getExpirationTimestampFromStreamingUrl(
                             sabrStreamingUrl, false);
+                    if (sabrOnly && sabrExpiryTimestamp >= 0
+                            && sabrExpiryTimestamp <= System.currentTimeMillis() / 1000L) {
+                        return;
+                    }
                     sabrAlternateUrls = getAlternateStreamingUrls(
                             sabrStreamingUrl, sabrExpiryTimestamp);
                     sabrAudioStreams = new ArrayList<>();
@@ -1072,6 +1076,11 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                         if (itagId == -1) {
                             // No ID found, so we are unable to distinguish its type, ignore this
                             // stream
+                            return;
+                        }
+
+                        // A broken WEB format must not discard the other tracks in the session.
+                        if (sabrOnly && format.getString("mimeType", "").isBlank()) {
                             return;
                         }
 

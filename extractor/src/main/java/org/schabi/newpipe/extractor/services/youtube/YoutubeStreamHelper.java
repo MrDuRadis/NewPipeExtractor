@@ -83,9 +83,13 @@ public final class YoutubeStreamHelper {
                 ? "&$fields=microformat,videoDetails.thumbnail.thumbnails,videoDetails.videoId"
                 : "");
 
-        return JsonUtils.toJsonObject(getValidJsonResponseBody(
-                getDownloader().postWithContentTypeJson(
-                        url, headers, body, localization)));
+        final var response = getDownloader().postWithContentTypeJson(
+                url, headers, body, localization);
+        if (playerToken != null) {
+            // An error body may still contain valid-looking stream metadata.
+            response.ensureSuccessResponseCode();
+        }
+        return JsonUtils.toJsonObject(getValidJsonResponseBody(response));
     }
 
     @Nonnull
