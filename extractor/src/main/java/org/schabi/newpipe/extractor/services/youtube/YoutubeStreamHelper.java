@@ -47,7 +47,8 @@ public final class YoutubeStreamHelper {
         final Map<String, List<String>> headers = getYouTubeHeaders();
         web.clientInfo.visitorData = YoutubeParsingHelper.getVisitorDataFromInnertube(
                 web, localization, contentCountry, headers, YOUTUBEI_V1_URL, null, false);
-        return requestWebPlayer(localization, contentCountry, videoId, web, headers, null, null);
+        return requestWebPlayer(localization, contentCountry, videoId, web, headers,
+                null, null, null);
     }
 
     /** Request WEB metadata and SABR in the same visitor session. */
@@ -58,12 +59,13 @@ public final class YoutubeStreamHelper {
             @Nonnull final String videoId,
             @Nonnull final String version,
             @Nonnull final String cpn,
-            @Nonnull final PoTokenResult tokens) throws IOException, ExtractionException {
+            @Nonnull final PoTokenResult tokens,
+            final int signatureTimestamp) throws IOException, ExtractionException {
         final var web = InnertubeClientRequestInfo.ofWebClient();
         web.clientInfo.clientVersion = version;
         web.clientInfo.visitorData = tokens.visitorData;
         return requestWebPlayer(localization, contentCountry, videoId, web, getYouTubeHeaders(),
-                cpn, tokens.playerRequestPoToken);
+                cpn, tokens.playerRequestPoToken, signatureTimestamp);
     }
 
     @Nonnull
@@ -74,9 +76,10 @@ public final class YoutubeStreamHelper {
             @Nonnull final InnertubeClientRequestInfo web,
             @Nonnull final Map<String, List<String>> headers,
             @Nullable final String cpn,
-            @Nullable final String playerToken) throws IOException, ExtractionException {
+            @Nullable final String playerToken,
+            @Nullable final Integer signatureTimestamp) throws IOException, ExtractionException {
         final JsonObject request = buildWebPlayerRequest(localization, contentCountry, videoId,
-                web, cpn, playerToken);
+                web, cpn, playerToken, signatureTimestamp);
         final byte[] body = JsonWriter.string(request).getBytes(StandardCharsets.UTF_8);
         final String url = YOUTUBEI_V1_URL + PLAYER + "?" + DISABLE_PRETTY_PRINT_PARAMETER
                 + (playerToken == null
@@ -99,11 +102,21 @@ public final class YoutubeStreamHelper {
             @Nonnull final String videoId,
             @Nonnull final InnertubeClientRequestInfo web,
             @Nullable final String cpn,
-            @Nullable final String playerToken) {
+            @Nullable final String playerToken,
+            @Nullable final Integer signatureTimestamp) {
         final JsonBuilder<JsonObject> builder = prepareJsonBuilder(localization, contentCountry,
                 web, null);
         addVideoIdCpnAndOkChecks(builder, videoId, cpn);
         if (playerToken != null) {
+            if (signatureTimestamp == null || signatureTimestamp <= 0) {
+                throw new IllegalArgumentException("Expected a WEB player timestamp");
+            }
+            // Restore the playback context used by NewPipeExtractor's full WEB client.
+            builder.object("playbackContext")
+                    .object("contentPlaybackContext")
+                    .value("signatureTimestamp", signatureTimestamp.intValue())
+                    .value("referer", "https://www.youtube.com/watch?v=" + videoId)
+                    .end().end();
             builder.object("serviceIntegrityDimensions").value("poToken", playerToken).end();
         }
 

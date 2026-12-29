@@ -1434,6 +1434,21 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                     localization, contentCountry, videoId);
         }
 
+        // The full WEB player request needs the version of the active player script.
+        // Leave the metadata-only path independent of this optional lookup.
+        webStatus = WebSabrSession.Status.NO_PLAYER_CONTEXT;
+        final Integer timestamp;
+        try {
+            timestamp = YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId);
+        } catch (final ParsingException unavailable) {
+            return YoutubeStreamHelper.getWebMetadataPlayerResponse(
+                    localization, contentCountry, videoId);
+        }
+        if (timestamp == null || timestamp <= 0) {
+            return YoutubeStreamHelper.getWebMetadataPlayerResponse(
+                    localization, contentCountry, videoId);
+        }
+
         webStatus = WebSabrSession.Status.REQUEST_FAILED;
         final var web = InnertubeClientRequestInfo.ofWebClient();
         web.clientInfo.clientVersion = YoutubeParsingHelper.getClientVersion();
@@ -1441,7 +1456,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
         final JsonObject response;
         try {
             response = YoutubeStreamHelper.getWebSabrPlayerResponse(localization, contentCountry,
-                    videoId, web.clientInfo.clientVersion, cpn, tokens);
+                    videoId, web.clientInfo.clientVersion, cpn, tokens, timestamp);
         } catch (final HttpResponseException e) {
             webStatus = WebSabrSession.Status.HTTP_ERROR;
             throw e;

@@ -12,6 +12,7 @@ import org.schabi.newpipe.extractor.downloader.Downloader;
 import org.schabi.newpipe.extractor.downloader.Request;
 import org.schabi.newpipe.extractor.downloader.Response;
 import org.schabi.newpipe.extractor.services.youtube.PoTokenResult;
+import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager;
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper;
 import org.schabi.newpipe.extractor.services.youtube.extractors.WebSabrSession.Status;
 import org.schabi.newpipe.extractor.services.youtube.stream.YoutubeSabrStream;
@@ -46,6 +47,8 @@ class WebSabrExtractionTest {
     private final JsonObject web = response(true);
     private final JsonObject primary = response(false);
     private int webStatus = 200;
+    private String script = "signatureTimestamp:21002";
+    private final List<String> scriptRequests = new CopyOnWriteArrayList<>();
 
     private static JsonObject response(final boolean isWeb) {
         final var result = JsonObject.builder()
@@ -72,6 +75,7 @@ class WebSabrExtractionTest {
 
     @BeforeEach
     void init() {
+        YoutubeJavaScriptPlayerManager.clearAllCaches();
         YoutubeParsingHelper.resetClientVersion();
         YoutubeStreamExtractor.setPoTokenProvider(id ->
                 new PoTokenResult("web-visitor", "request-" + id, "media-" + id));
@@ -81,6 +85,13 @@ class WebSabrExtractionTest {
                 final String url = request.url();
                 assertFalse(url.contains("request-" + VIDEO));
                 assertFalse(url.contains("media-" + VIDEO));
+                if (url.endsWith("/iframe_api")) {
+                    return reply(url, 200, "player\\/1234abcd\\/");
+                }
+                if (url.endsWith("/base.js")) {
+                    scriptRequests.add(url);
+                    return reply(url, 200, script);
+                }
                 if (url.endsWith("/sw.js_data")) {
                     // The WEB client version is read at [0][2][0][0][16].
                     return reply(url, 200, "[[0,0,[[[" + "0,".repeat(16)
@@ -124,6 +135,7 @@ class WebSabrExtractionTest {
 
     @AfterEach
     void cleanup() {
+        YoutubeJavaScriptPlayerManager.clearAllCaches();
         YoutubeStreamExtractor.setPoTokenProvider(null);
         YoutubeParsingHelper.resetClientVersion();
         NewPipe.init(previous, NewPipe.getPreferredLocalization(),
@@ -153,6 +165,9 @@ class WebSabrExtractionTest {
         assertEquals(2, streams.size());
         assertEquals(1, webRequests.size());
         final var body = JsonParser.object().from(webRequests.get(0));
+        final var playback = body.getObject("playbackContext").getObject("contentPlaybackContext");
+        assertEquals(21002, playback.getInt("signatureTimestamp"));
+        assertEquals("https://www.youtube.com/watch?v=" + VIDEO, playback.getString("referer"));
         assertEquals("web-visitor", body.getObject("context").getObject("client")
                 .getString("visitorData"));
         assertEquals("request-" + VIDEO, body.getObject("serviceIntegrityDimensions")
@@ -167,6 +182,24 @@ class WebSabrExtractionTest {
         assertEquals(HttpDeliverySource.HttpMethod.POST, http.getHttpMethod());
         assertEquals(SABR, http.getUri().getUri());
         assertEquals(4102444800L, http.getUri().getExpirationTimestamp());
+    }
+
+    @Test
+    void missingPlayerVersionUsesOnlyMetadataAndKeepsDirectPlayback() throws Exception {
+        script = "no player version";
+        assertEquals(1, extract(VIDEO, Status.NO_PLAYER_CONTEXT).size());
+        assertEquals(1, webRequests.size());
+        assertFalse(webRequests.get(0).contains("playbackContext"));
+        assertFalse(webRequests.get(0).contains("serviceIntegrityDimensions"));
+    }
+
+    @Test
+    void disabledProviderDoesNotRequestPlayerVersionForWeb() throws Exception {
+        YoutubeStreamExtractor.setPoTokenProvider(null);
+        assertEquals(1, extract(VIDEO, Status.NO_PROVIDER).size());
+        assertTrue(scriptRequests.isEmpty());
+        assertEquals(1, webRequests.size());
+        assertFalse(webRequests.get(0).contains("playbackContext"));
     }
 
     @Test
@@ -264,6 +297,10 @@ class WebSabrExtractionTest {
             for (final String request : webRequests) {
                 final var body = JsonParser.object().from(request);
                 final String id = body.getString("videoId");
+                final var playback = body.getObject("playbackContext")
+                        .getObject("contentPlaybackContext");
+                assertEquals("https://www.youtube.com/watch?v=" + id,
+                        playback.getString("referer"));
                 assertEquals("visitor-" + id, body.getObject("context").getObject("client")
                         .getString("visitorData"));
                 assertEquals("request-" + id, body.getObject("serviceIntegrityDimensions")

@@ -21,12 +21,15 @@ class YoutubeWebRequestTest {
         final var tokens = new PoTokenResult("visitor", "player-token", "stream-token");
         web.clientInfo.visitorData = tokens.visitorData;
         final var body = YoutubeStreamHelper.buildWebPlayerRequest(Localization.DEFAULT,
-                ContentCountry.DEFAULT, "video", web, "nonce", tokens.playerRequestPoToken);
+                ContentCountry.DEFAULT, "video", web, "nonce", tokens.playerRequestPoToken, 21001);
         final var client = body.getObject("context").getObject("client");
         assertEquals("WEB", client.getString("clientName"));
         assertEquals("visitor", client.getString("visitorData"));
         assertEquals("video", body.getString("videoId"));
         assertEquals("nonce", body.getString("cpn"));
+        final var playback = body.getObject("playbackContext").getObject("contentPlaybackContext");
+        assertEquals(21001, playback.getInt("signatureTimestamp"));
+        assertEquals("https://www.youtube.com/watch?v=video", playback.getString("referer"));
         assertEquals("player-token", body.getObject("serviceIntegrityDimensions")
                 .getString("poToken"));
         assertFalse(JsonWriter.string(body).contains("stream-token"));
@@ -36,7 +39,8 @@ class YoutubeWebRequestTest {
     void metadataRequestOmitsIntegrityFields() {
         final var body = YoutubeStreamHelper.buildWebPlayerRequest(Localization.DEFAULT,
                 ContentCountry.DEFAULT, "video", InnertubeClientRequestInfo.ofWebClient(),
-                null, null);
+                null, null, null);
+        assertFalse(body.has("playbackContext"));
         assertFalse(body.has("cpn"));
         assertFalse(body.has("serviceIntegrityDimensions"));
     }
