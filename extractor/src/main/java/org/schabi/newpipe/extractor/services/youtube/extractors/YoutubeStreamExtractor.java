@@ -53,6 +53,7 @@ import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException;
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException;
 import org.schabi.newpipe.extractor.exceptions.ExtractionException;
 import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException;
+import org.schabi.newpipe.extractor.exceptions.HttpResponseException;
 import org.schabi.newpipe.extractor.exceptions.PaidContentException;
 import org.schabi.newpipe.extractor.exceptions.ParsingException;
 import org.schabi.newpipe.extractor.exceptions.PrivateContentException;
@@ -161,6 +162,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
     private static volatile PoTokenProvider webTokenProvider;
     @Nullable
     private PlayerResponseAndClientInfo webSabrResponse;
+    private WebSabrSession.Status webStatus = WebSabrSession.Status.NOT_REQUESTED;
 
     private JsonObject mainPlayerResponse;
     private JsonObject nextResponse;
@@ -1016,6 +1018,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                 // Keep optional WEB data out of direct URLs, legacy formats and manifests.
                 addAdaptiveStreams(streams, videoId, List.of(webSabrResponse), true);
             } catch (final RuntimeException ignored) {
+                webStatus = WebSabrSession.Status.FORMAT_ERROR;
                 // A malformed optional format must not discard the primary client's streams.
             }
         }
@@ -1059,6 +1062,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                             sabrStreamingUrl, false);
                     if (sabrOnly && sabrExpiryTimestamp >= 0
                             && sabrExpiryTimestamp <= System.currentTimeMillis() / 1000L) {
+                        webStatus = WebSabrSession.Status.EXPIRED;
                         return;
                     }
                     sabrAlternateUrls = getAlternateStreamingUrls(
@@ -1127,7 +1131,11 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                         }
                     });
 
-            if (sabrData != null && (!sabrOnly || !sabrAudioStreams.isEmpty())) {
+            if (sabrOnly && (sabrData == null || sabrAudioStreams.isEmpty())) {
+                webStatus = WebSabrSession.Status.NO_AUDIO;
+                return;
+            }
+            if (sabrData != null) {
                 // Castings are safe here, as we only add objects of these types in these lists
                 // We can't use directly the types as the lists ones (i.e. by wrapping the original
                 // lists into unmodifiable ones) due to the generics usage in the
@@ -1151,6 +1159,12 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                                 HttpDeliverySource.HttpMethod.POST, null)));
             }
         });
+    }
+
+    @Nonnull
+    @Override
+    public WebSabrSession.Status getStreamDiagnostics() {
+        return webStatus;
     }
 
     @Nonnull
@@ -1282,6 +1296,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
 
         final PoTokenProvider provider = webTokenProvider;
         webSabrResponse = null;
+        webStatus = WebSabrSession.Status.NOT_REQUESTED;
         playerResponseAndClientInfos.clear();
         fetchVisionOsClient(localization, contentCountry, videoId);
         setStreamType();
@@ -1408,19 +1423,31 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                                         @Nonnull final String videoId,
                                         @Nullable final PoTokenProvider provider)
             throws IOException, ExtractionException {
+        // Kotlin providers may throw checked exceptions across the Java boundary.
+        if (streamType == StreamType.VIDEO_STREAM) {
+            webStatus = WebSabrSession.Status.PROVIDER_ERROR;
+        }
         final var tokens = streamType == StreamType.VIDEO_STREAM
-                ? WebSabrSession.resolve(provider, videoId) : null;
+                ? WebSabrSession.resolve(provider, videoId, status -> webStatus = status) : null;
         if (tokens == null) {
             return YoutubeStreamHelper.getWebMetadataPlayerResponse(
                     localization, contentCountry, videoId);
         }
 
+        webStatus = WebSabrSession.Status.REQUEST_FAILED;
         final var web = InnertubeClientRequestInfo.ofWebClient();
         web.clientInfo.clientVersion = YoutubeParsingHelper.getClientVersion();
         final String cpn = generateContentPlaybackNonce();
-        final JsonObject response = YoutubeStreamHelper.getWebSabrPlayerResponse(localization,
-                contentCountry, videoId, web.clientInfo.clientVersion, cpn, tokens);
-        if (WebSabrSession.isUsable(response, videoId)) {
+        final JsonObject response;
+        try {
+            response = YoutubeStreamHelper.getWebSabrPlayerResponse(localization, contentCountry,
+                    videoId, web.clientInfo.clientVersion, cpn, tokens);
+        } catch (final HttpResponseException e) {
+            webStatus = WebSabrSession.Status.HTTP_ERROR;
+            throw e;
+        }
+        webStatus = WebSabrSession.classify(response, videoId);
+        if (webStatus == WebSabrSession.Status.AVAILABLE) {
             webSabrResponse = new PlayerResponseAndClientInfo(response, web.clientInfo,
                     web.deviceInfo, YoutubeParsingHelper.getOriginReferrerHeaders(
                             "https://www.youtube.com"), cpn, tokens.streamingDataPoToken);

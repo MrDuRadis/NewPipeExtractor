@@ -2,6 +2,8 @@ package org.schabi.newpipe.extractor.services.youtube.extractors;
 
 import com.grack.nanojson.JsonObject;
 import org.junit.jupiter.api.Test;
+import org.schabi.newpipe.extractor.services.youtube.PoTokenProvider;
+import org.schabi.newpipe.extractor.services.youtube.extractors.WebSabrSession.Status;
 import org.schabi.newpipe.extractor.services.youtube.PoTokenResult;
 import org.schabi.newpipe.extractor.services.youtube.stream.SabrData;
 
@@ -12,7 +14,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WebSabrSessionTest {
     private static final String ENDPOINT = "https://r1.googlevideo.com/videoplayback?expire=42";
@@ -32,52 +33,66 @@ class WebSabrSessionTest {
                 .done();
     }
 
+    private Status status;
+
+    private PoTokenResult resolve(final PoTokenProvider provider) {
+        status = null;
+        return WebSabrSession.resolve(provider, "video", result -> status = result);
+    }
+
     @Test
     void keepsTokensFromOneProviderResult() {
         final var tokens = new PoTokenResult("visitor", "player", "stream");
-        assertSame(tokens, WebSabrSession.resolve(id -> {
+        assertSame(tokens, resolve(id -> {
             assertEquals("video", id);
             return tokens;
-        }, "video"));
+        }));
     }
 
     @Test
     void missingOrBrokenProviderKeepsMetadataPath() {
-        assertNull(WebSabrSession.resolve(null, "video"));
-        assertNull(WebSabrSession.resolve(id -> null, "video"));
-        assertNull(WebSabrSession.resolve(id -> {
+        assertNull(resolve(null));
+        assertEquals(Status.NO_PROVIDER, status);
+        assertNull(resolve(id -> null));
+        assertEquals(Status.PROVIDER_UNAVAILABLE, status);
+        assertNull(resolve(id -> {
             throw new IllegalStateException();
-        }, "video"));
-        assertNull(WebSabrSession.resolve(id -> new PoTokenResult("v", "p", null), "video"));
-        assertNull(WebSabrSession.resolve(id -> new PoTokenResult(" ", "p", "s"), "video"));
-        assertNull(WebSabrSession.resolve(id -> new PoTokenResult("v", "", "s"), "video"));
-        assertNull(WebSabrSession.resolve(id -> new PoTokenResult("v", "p", " "), "video"));
+        }));
+        assertEquals(Status.PROVIDER_ERROR, status);
+        assertNull(resolve(id -> new PoTokenResult("v", "p", null)));
+        assertEquals(Status.INCOMPLETE_TOKENS, status);
+        assertNull(resolve(id -> new PoTokenResult(" ", "p", "s")));
+        assertNull(resolve(id -> new PoTokenResult("v", "", "s")));
+        assertNull(resolve(id -> new PoTokenResult("v", "p", " ")));
     }
 
     @Test
     void propagatesCancellation() {
-        assertThrows(CancellationException.class, () -> WebSabrSession.resolve(id -> {
+        assertThrows(CancellationException.class, () -> resolve(id -> {
             throw new CancellationException();
-        }, "video"));
+        }));
     }
 
     @Test
     void requiresPlayableMatchingVideo() {
         final var response = response();
-        assertTrue(WebSabrSession.isUsable(response, "video"));
-        assertFalse(WebSabrSession.isUsable(response, "different"));
+        assertEquals(Status.AVAILABLE, WebSabrSession.classify(response, "video"));
+        assertEquals(Status.WRONG_VIDEO, WebSabrSession.classify(response, "different"));
         response.getObject("playabilityStatus").put("status", "LOGIN_REQUIRED");
-        assertFalse(WebSabrSession.isUsable(response, "video"));
+        assertEquals(Status.NOT_PLAYABLE, WebSabrSession.classify(response, "video"));
     }
 
     @Test
     void rejectsIncompleteStreams() {
+        final var missingUrl = response();
+        missingUrl.getObject("streamingData").remove("serverAbrStreamingUrl");
+        assertEquals(Status.NO_ENDPOINT, WebSabrSession.classify(missingUrl, "video"));
         final var missingConfig = response();
         missingConfig.remove("playerConfig");
-        assertFalse(WebSabrSession.isUsable(missingConfig, "video"));
+        assertEquals(Status.NO_CONFIG, WebSabrSession.classify(missingConfig, "video"));
         final var empty = response();
         empty.getObject("streamingData").getArray("adaptiveFormats").clear();
-        assertFalse(WebSabrSession.isUsable(empty, "video"));
+        assertEquals(Status.NO_FORMATS, WebSabrSession.classify(empty, "video"));
     }
 
     @Test
@@ -87,7 +102,7 @@ class WebSabrSessionTest {
                 "https://r1.googlevideo.com:8443/", "https://fakegooglevideo.com/"}) {
             final var response = response();
             response.getObject("streamingData").put("serverAbrStreamingUrl", url);
-            assertFalse(WebSabrSession.isUsable(response, "video"));
+            assertEquals(Status.INVALID_ENDPOINT, WebSabrSession.classify(response, "video"));
         }
     }
 

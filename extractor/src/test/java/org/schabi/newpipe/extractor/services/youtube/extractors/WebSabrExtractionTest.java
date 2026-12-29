@@ -13,6 +13,7 @@ import org.schabi.newpipe.extractor.downloader.Request;
 import org.schabi.newpipe.extractor.downloader.Response;
 import org.schabi.newpipe.extractor.services.youtube.PoTokenResult;
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper;
+import org.schabi.newpipe.extractor.services.youtube.extractors.WebSabrSession.Status;
 import org.schabi.newpipe.extractor.services.youtube.stream.YoutubeSabrStream;
 import org.schabi.newpipe.extractor.stream.deliverysource.uri.HttpDeliverySource;
 import org.schabi.newpipe.extractor.stream.interfaces.Stream;
@@ -130,13 +131,14 @@ class WebSabrExtractionTest {
     }
 
     private List<Stream> extract() throws Exception {
-        return extract(VIDEO);
+        return extract(VIDEO, Status.AVAILABLE);
     }
 
-    private List<Stream> extract(final String id) throws Exception {
+    private List<Stream> extract(final String id, final Status expected) throws Exception {
         final var extractor = YouTube.getStreamExtractor("https://www.youtube.com/watch?v=" + id);
         extractor.fetchPage();
         final var streams = extractor.getStreams();
+        assertEquals(expected, extractor.getStreamDiagnostics());
         final var first = assertInstanceOf(HttpDeliverySource.class,
                 streams.get(0).getDeliverySource());
         assertEquals(HttpDeliverySource.HttpMethod.GET, first.getHttpMethod());
@@ -170,7 +172,7 @@ class WebSabrExtractionTest {
     @Test
     void rejectsHttpErrorEvenWithPlausibleJson() throws Exception {
         webStatus = 403;
-        assertEquals(1, extract().size());
+        assertEquals(1, extract(VIDEO, Status.HTTP_ERROR).size());
         assertEquals(1, webRequests.size());
     }
 
@@ -178,7 +180,7 @@ class WebSabrExtractionTest {
     void discardsExpiredEndpoint() throws Exception {
         web.getObject("streamingData").put("serverAbrStreamingUrl",
                 SABR.replace("4102444800", "1"));
-        assertEquals(1, extract().size());
+        assertEquals(1, extract(VIDEO, Status.EXPIRED).size());
     }
 
     @Test
@@ -193,14 +195,14 @@ class WebSabrExtractionTest {
     @Test
     void rejectsDifferentVideo() throws Exception {
         web.getObject("videoDetails").put("videoId", "otherVideo1");
-        assertEquals(1, extract().size());
+        assertEquals(1, extract(VIDEO, Status.WRONG_VIDEO).size());
     }
 
     @Test
     void noSessionWhenOnlyAudioIsProtected() throws Exception {
         web.getObject("streamingData").getArray("adaptiveFormats").getObject(0)
                 .put("drmFamilies", List.of("test"));
-        assertEquals(1, extract().size());
+        assertEquals(1, extract(VIDEO, Status.NO_AUDIO).size());
     }
 
     @Test
@@ -210,7 +212,7 @@ class WebSabrExtractionTest {
             return new PoTokenResult("visitor", "player", "stream");
         });
         assertEquals(2, extract().size());
-        assertEquals(1, extract().size());
+        assertEquals(1, extract(VIDEO, Status.NO_PROVIDER).size());
         assertEquals(2, webRequests.size());
         assertFalse(webRequests.get(1).contains("serviceIntegrityDimensions"));
     }
@@ -233,8 +235,8 @@ class WebSabrExtractionTest {
 
         final var pool = Executors.newFixedThreadPool(2);
         try {
-            final var first = pool.submit(() -> extract(VIDEO));
-            final var second = pool.submit(() -> extract(OTHER));
+            final var first = pool.submit(() -> extract(VIDEO, Status.AVAILABLE));
+            final var second = pool.submit(() -> extract(OTHER, Status.AVAILABLE));
             final var a = assertInstanceOf(YoutubeSabrStream.class,
                     first.get(10, TimeUnit.SECONDS).get(1));
             final var b = assertInstanceOf(YoutubeSabrStream.class,
