@@ -47,8 +47,9 @@ public final class YoutubeStreamHelper {
         final Map<String, List<String>> headers = getYouTubeHeaders();
         web.clientInfo.visitorData = YoutubeParsingHelper.getVisitorDataFromInnertube(
                 web, localization, contentCountry, headers, YOUTUBEI_V1_URL, null, false);
-        return requestWebPlayer(localization, contentCountry, videoId, web, headers,
-                null, null, null);
+        final JsonObject request = buildWebPlayerRequest(localization, contentCountry, videoId,
+                web, null, null, null);
+        return requestWebPlayer(localization, headers, request);
     }
 
     /** Request WEB metadata and SABR in the same visitor session. */
@@ -64,31 +65,26 @@ public final class YoutubeStreamHelper {
         final var web = InnertubeClientRequestInfo.ofWebClient();
         web.clientInfo.clientVersion = version;
         web.clientInfo.visitorData = tokens.visitorData;
-        return requestWebPlayer(localization, contentCountry, videoId, web, getYouTubeHeaders(),
-                cpn, tokens.playerRequestPoToken, signatureTimestamp);
+        final JsonObject request = buildWebPlayerRequest(localization, contentCountry, videoId,
+                web, cpn, tokens.playerRequestPoToken, signatureTimestamp);
+        return requestWebPlayer(localization, getYouTubeHeaders(), request);
     }
 
     @Nonnull
     private static JsonObject requestWebPlayer(
             @Nonnull final Localization localization,
-            @Nonnull final ContentCountry contentCountry,
-            @Nonnull final String videoId,
-            @Nonnull final InnertubeClientRequestInfo web,
             @Nonnull final Map<String, List<String>> headers,
-            @Nullable final String cpn,
-            @Nullable final String playerToken,
-            @Nullable final Integer signatureTimestamp) throws IOException, ExtractionException {
-        final JsonObject request = buildWebPlayerRequest(localization, contentCountry, videoId,
-                web, cpn, playerToken, signatureTimestamp);
+            @Nonnull final JsonObject request) throws IOException, ExtractionException {
+        final boolean playback = request.has("playbackContext");
         final byte[] body = JsonWriter.string(request).getBytes(StandardCharsets.UTF_8);
         final String url = YOUTUBEI_V1_URL + PLAYER + "?" + DISABLE_PRETTY_PRINT_PARAMETER
-                + (playerToken == null
+                + (!playback
                 ? "&$fields=microformat,videoDetails.thumbnail.thumbnails,videoDetails.videoId"
                 : "");
 
         final var response = getDownloader().postWithContentTypeJson(
                 url, headers, body, localization);
-        if (playerToken != null) {
+        if (playback) {
             // An error body may still contain valid-looking stream metadata.
             response.ensureSuccessResponseCode();
         }
