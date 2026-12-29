@@ -79,7 +79,39 @@ class WebSabrSessionTest {
         assertEquals(Status.AVAILABLE, WebSabrSession.classify(response, "video"));
         assertEquals(Status.WRONG_VIDEO, WebSabrSession.classify(response, "different"));
         response.getObject("playabilityStatus").put("status", "LOGIN_REQUIRED");
-        assertEquals(Status.NOT_PLAYABLE, WebSabrSession.classify(response, "video"));
+        assertEquals(Status.LOGIN_REQUIRED, WebSabrSession.classify(response, "video"));
+    }
+
+    @Test
+    void separatesMissingUnknownAndKnownStatusesWithoutEchoingText() {
+        final var response = response();
+        final var playback = response.getObject("playabilityStatus");
+        playback.remove("status");
+        assertEquals(Status.MISSING_STATUS, WebSabrSession.classify(response, "video"));
+        playback.put("status", "private-formatted-status");
+        playback.put("reason", "https://private.invalid/?token=secret");
+        assertEquals(Status.UNKNOWN_STATUS, WebSabrSession.classify(response, "video"));
+        playback.put("status", "ERROR");
+        assertEquals(Status.PLAYER_ERROR, WebSabrSession.classify(response, "video"));
+        playback.put("status", "UNPLAYABLE");
+        assertEquals(Status.UNPLAYABLE, WebSabrSession.classify(response, "video"));
+        playback.put("reason", "This video is not available on this app.");
+        assertEquals(Status.UNPLAYABLE_CLIENT, WebSabrSession.classify(response, "video"));
+        playback.put("reason", "This video is not available in your country.");
+        assertEquals(Status.UNPLAYABLE_REGION, WebSabrSession.classify(response, "video"));
+        playback.put("reason", "Please try again later.");
+        assertEquals(Status.UNPLAYABLE_TRY_LATER, WebSabrSession.classify(response, "video"));
+        playback.put("status", "LOGIN_REQUIRED");
+        playback.put("reason", "Sign in to confirm you’re not a bot");
+        assertEquals(Status.LOGIN_REQUIRED_VERIFICATION,
+                WebSabrSession.classify(response, "video"));
+        for (final Status known : new Status[]{Status.AGE_CHECK_REQUIRED,
+                Status.CONTENT_CHECK_REQUIRED, Status.LIVE_STREAM_OFFLINE}) {
+            playback.put("status", known.name());
+            assertEquals(known, WebSabrSession.classify(response, "video"));
+        }
+        response.remove("playabilityStatus");
+        assertEquals(Status.MISSING_STATUS, WebSabrSession.classify(response, "video"));
     }
 
     @Test

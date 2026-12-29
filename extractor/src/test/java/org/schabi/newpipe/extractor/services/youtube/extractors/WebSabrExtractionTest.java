@@ -170,6 +170,21 @@ class WebSabrExtractionTest {
     }
 
     @Test
+    void successfulHttpWithDeniedPlaybackKeepsDirectStreamsAndDoesNotRetry() throws Exception {
+        web.getObject("playabilityStatus").put("status", "UNPLAYABLE");
+        assertEquals(1, extract(VIDEO, Status.UNPLAYABLE).size());
+        assertEquals(1, webRequests.size());
+        assertTrue(webRequests.get(0).contains("serviceIntegrityDimensions"));
+    }
+
+    @Test
+    void missingPlayabilityIsNotReportedAsAnExplicitDenial() throws Exception {
+        web.remove("playabilityStatus");
+        assertEquals(1, extract(VIDEO, Status.MISSING_STATUS).size());
+        assertEquals(1, webRequests.size());
+    }
+
+    @Test
     void rejectsHttpErrorEvenWithPlausibleJson() throws Exception {
         webStatus = 403;
         assertEquals(1, extract(VIDEO, Status.HTTP_ERROR).size());

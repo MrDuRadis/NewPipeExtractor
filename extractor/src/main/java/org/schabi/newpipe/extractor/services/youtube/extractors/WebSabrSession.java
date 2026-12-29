@@ -17,7 +17,10 @@ public final class WebSabrSession {
     /** Safe to expose in the player. Never include request data or server messages. */
     public enum Status implements StreamExtractor.StreamDiagnostics {
         NOT_REQUESTED, NO_PROVIDER, PROVIDER_UNAVAILABLE, PROVIDER_ERROR, INCOMPLETE_TOKENS,
-        REQUEST_FAILED, HTTP_ERROR, NOT_PLAYABLE, WRONG_VIDEO, NO_ENDPOINT, NO_CONFIG,
+        REQUEST_FAILED, HTTP_ERROR, MISSING_STATUS, UNKNOWN_STATUS, LOGIN_REQUIRED,
+        LOGIN_REQUIRED_VERIFICATION, CONTENT_CHECK_REQUIRED, AGE_CHECK_REQUIRED,
+        LIVE_STREAM_OFFLINE, UNPLAYABLE, UNPLAYABLE_CLIENT, UNPLAYABLE_REGION,
+        UNPLAYABLE_TRY_LATER, PLAYER_ERROR, WRONG_VIDEO, NO_ENDPOINT, NO_CONFIG,
         NO_FORMATS, INVALID_ENDPOINT, EXPIRED, NO_AUDIO, FORMAT_ERROR, AVAILABLE
     }
 
@@ -56,8 +59,10 @@ public final class WebSabrSession {
 
     @Nonnull
     static Status classify(@Nonnull final JsonObject response, @Nonnull final String videoId) {
-        if (!"OK".equals(response.getObject("playabilityStatus").getString("status"))) {
-            return Status.NOT_PLAYABLE;
+        final JsonObject playability = response.getObject("playabilityStatus");
+        final String status = playability.getString("status", "");
+        if (!"OK".equals(status)) {
+            return rejection(status, playability.getString("reason", ""));
         }
         if (!videoId.equals(response.getObject("videoDetails").getString("videoId"))) {
             return Status.WRONG_VIDEO;
@@ -76,6 +81,39 @@ public final class WebSabrSession {
             return Status.NO_FORMATS;
         }
         return trustedEndpoint(url) ? Status.AVAILABLE : Status.INVALID_ENDPOINT;
+    }
+
+    // Only fixed categories leave this method. Localized or new reasons retain the
+    // structured status. Never return the raw reason, status or server messages.
+    private static Status rejection(final String status, final String reason) {
+        if (status.isBlank()) {
+            return Status.MISSING_STATUS;
+        }
+        return switch (status) {
+            case "LOGIN_REQUIRED" -> reason.contains("confirm you’re not a bot")
+                    || reason.contains("confirm you're not a bot")
+                    ? Status.LOGIN_REQUIRED_VERIFICATION : Status.LOGIN_REQUIRED;
+            case "CONTENT_CHECK_REQUIRED" -> Status.CONTENT_CHECK_REQUIRED;
+            case "AGE_CHECK_REQUIRED" -> Status.AGE_CHECK_REQUIRED;
+            case "LIVE_STREAM_OFFLINE" -> Status.LIVE_STREAM_OFFLINE;
+            case "UNPLAYABLE" -> unplayable(reason);
+            case "ERROR" -> Status.PLAYER_ERROR;
+            default -> Status.UNKNOWN_STATUS;
+        };
+    }
+
+    private static Status unplayable(final String reason) {
+        if (reason.contains("not available on this app")
+                || reason.contains("not available on this client")) {
+            return Status.UNPLAYABLE_CLIENT;
+        }
+        if (reason.contains("not available in your country")) {
+            return Status.UNPLAYABLE_REGION;
+        }
+        if (reason.toLowerCase(Locale.ROOT).contains("try again later")) {
+            return Status.UNPLAYABLE_TRY_LATER;
+        }
+        return Status.UNPLAYABLE;
     }
 
     private static boolean trustedEndpoint(final String url) {
