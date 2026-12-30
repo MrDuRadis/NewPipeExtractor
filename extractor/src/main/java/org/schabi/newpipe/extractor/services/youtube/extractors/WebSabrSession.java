@@ -3,6 +3,7 @@ package org.schabi.newpipe.extractor.services.youtube.extractors;
 import com.grack.nanojson.JsonObject;
 import org.schabi.newpipe.extractor.services.youtube.PoTokenProvider;
 import org.schabi.newpipe.extractor.services.youtube.PoTokenResult;
+import org.schabi.newpipe.extractor.services.youtube.YoutubeThrottlingPreparationException;
 import org.schabi.newpipe.extractor.stream.StreamExtractor;
 
 import javax.annotation.Nonnull;
@@ -28,7 +29,8 @@ public final class WebSabrSession {
 
     /** Local preparation outcome, independent of media HTTP responses. */
     public enum Preparation {
-        NOT_RUN, NOT_NEEDED, PREPARED, PLAYER_ERROR, PLAYER_IO, NO_RESULT, INVALID_RESULT,
+        NOT_RUN, NOT_NEEDED, PREPARED, PLAYER_ERROR, PLAYER_IO, PLAYER_SOURCE,
+        PLAYER_FUNCTION_EXTRACTION, PLAYER_FUNCTION_EXECUTION, NO_RESULT, INVALID_RESULT,
         DESTINATION_CHANGED, QUERY_CHANGED, INVALID_INPUT, UNCHANGED;
 
         Status status() {
@@ -54,13 +56,21 @@ public final class WebSabrSession {
 
     static Preparation playerFailure(final Throwable error) {
         Throwable cause = error;
+        Preparation outcome = Preparation.PLAYER_ERROR;
         for (int i = 0; i < 8 && cause != null; i++) {
             if (cause instanceof java.io.IOException) {
                 return Preparation.PLAYER_IO;
             }
+            if (cause instanceof YoutubeThrottlingPreparationException failure) {
+                outcome = switch (failure.getStage()) {
+                    case PLAYER_SOURCE -> Preparation.PLAYER_SOURCE;
+                    case FUNCTION_EXTRACTION -> Preparation.PLAYER_FUNCTION_EXTRACTION;
+                    case FUNCTION_EXECUTION -> Preparation.PLAYER_FUNCTION_EXECUTION;
+                };
+            }
             cause = cause.getCause();
         }
-        return Preparation.PLAYER_ERROR;
+        return outcome;
     }
 
     private WebSabrSession() {

@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 
 /**
  * Manage the extraction and the usage of YouTube's player JavaScript needed data in the YouTube
@@ -226,7 +227,14 @@ public final class YoutubeJavaScriptPlayerManager {
             return streamingUrl.replace(obfuscatedThrottlingParameter, cacheResult);
         }
 
-        extractJavaScriptCodeIfNeeded(videoId);
+        try {
+            extractJavaScriptCodeIfNeeded(videoId);
+        } catch (final CancellationException e) {
+            throw e;
+        } catch (final ParsingException | RuntimeException e) {
+            throw new YoutubeThrottlingPreparationException(
+                    YoutubeThrottlingPreparationException.Stage.PLAYER_SOURCE, e);
+        }
 
         // If the throttling parameter deobfuscation function has been not extracted on a previous
         // call, this means that we will fail to extract it on next calls too if the player code
@@ -241,15 +249,13 @@ public final class YoutubeJavaScriptPlayerManager {
                 cachedThrottlingDeobfuscationFunction =
                         YoutubeThrottlingParameterUtils.getDeobfuscationCode(
                                 cachedJavaScriptPlayerCode);
-            } catch (final ParsingException e) {
-                // Store the exception for future calls of this method in order to improve
-                // performance
-                throttlingDeobfFuncExtractionEx = e;
+            } catch (final CancellationException e) {
                 throw e;
-            } catch (final Exception e) {
-                throttlingDeobfFuncExtractionEx = new ParsingException(
-                        "Could not get throttling parameter deobfuscation JavaScript function", e);
-                throw e;
+            } catch (final ParsingException | RuntimeException e) {
+                // Preserve the cause and stage when reporting a cached extraction failure.
+                throttlingDeobfFuncExtractionEx = new YoutubeThrottlingPreparationException(
+                        YoutubeThrottlingPreparationException.Stage.FUNCTION_EXTRACTION, e);
+                throw throttlingDeobfFuncExtractionEx;
             }
         }
 
@@ -268,10 +274,11 @@ public final class YoutubeJavaScriptPlayerManager {
 
             return streamingUrl.replace(
                     obfuscatedThrottlingParameter, deobfuscatedThrottlingParameter);
-        } catch (final Exception e) {
-            // This shouldn't happen as the function validity is checked when it is extracted
-            throw new ParsingException(
-                    "Could not run throttling parameter deobfuscation JavaScript function", e);
+        } catch (final CancellationException e) {
+            throw e;
+        } catch (final RuntimeException e) {
+            throw new YoutubeThrottlingPreparationException(
+                    YoutubeThrottlingPreparationException.Stage.FUNCTION_EXECUTION, e);
         }
     }
 

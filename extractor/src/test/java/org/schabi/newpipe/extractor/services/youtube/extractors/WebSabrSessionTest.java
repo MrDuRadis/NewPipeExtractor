@@ -6,6 +6,7 @@ import org.schabi.newpipe.extractor.services.youtube.PoTokenProvider;
 import org.schabi.newpipe.extractor.services.youtube.extractors.WebSabrSession.Preparation;
 import org.schabi.newpipe.extractor.services.youtube.extractors.WebSabrSession.Status;
 import org.schabi.newpipe.extractor.services.youtube.PoTokenResult;
+import org.schabi.newpipe.extractor.services.youtube.YoutubeThrottlingPreparationException;
 import org.schabi.newpipe.extractor.services.youtube.stream.SabrData;
 
 import java.util.concurrent.CancellationException;
@@ -69,6 +70,21 @@ class WebSabrSessionTest {
                 assertEquals(Status.URL_PREPARATION_FAILED, outcome.status());
             }
         }
+    }
+
+    @Test
+    void reportsSpecificPlayerPreparationStagesWithoutRawExceptionText() {
+        final var hidden = new IllegalStateException("private URL");
+        final var stages = YoutubeThrottlingPreparationException.Stage.values();
+        final var expected = new Preparation[]{Preparation.PLAYER_SOURCE,
+                Preparation.PLAYER_FUNCTION_EXTRACTION, Preparation.PLAYER_FUNCTION_EXECUTION};
+        for (int i = 0; i < stages.length; i++) {
+            assertEquals(expected[i], WebSabrSession.playerFailure(
+                    new Exception(new YoutubeThrottlingPreparationException(stages[i], hidden))));
+        }
+        assertEquals(Preparation.PLAYER_IO, WebSabrSession.playerFailure(
+                new YoutubeThrottlingPreparationException(stages[0],
+                        new java.io.IOException("private URL"))));
     }
 
     private Status status;
