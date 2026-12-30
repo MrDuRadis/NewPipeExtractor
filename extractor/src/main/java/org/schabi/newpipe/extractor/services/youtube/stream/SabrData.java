@@ -1,7 +1,10 @@
 package org.schabi.newpipe.extractor.services.youtube.stream;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.io.Serializable;
+
+import org.schabi.newpipe.extractor.services.youtube.PoTokenDiagnostics;
 
 /**
  * Required SABR specific data to play SABR streams, which is not changing between requests and
@@ -12,6 +15,11 @@ import java.io.Serializable;
  * </p>
  */
 public final class SabrData implements Serializable {
+    private static final long serialVersionUID = 2650846672192147939L;
+
+    // Monotonic clock observations are meaningful only in the originating process.
+    @Nullable
+    private final transient PoTokenDiagnostics proofDiagnostics;
 
     @Nonnull
     private final String ustreamerConfig;
@@ -32,6 +40,14 @@ public final class SabrData implements Serializable {
     public SabrData(@Nonnull final String ustreamerConfig,
                     final int clientId,
                     @Nonnull final String clientVersion) {
+        this(ustreamerConfig, clientId, clientVersion, null);
+    }
+
+    public SabrData(@Nonnull final String ustreamerConfig,
+                    final int clientId,
+                    @Nonnull final String clientVersion,
+                    @Nullable final PoTokenDiagnostics proofDiagnostics) {
+        this.proofDiagnostics = proofDiagnostics;
         this.ustreamerConfig = ustreamerConfig;
         this.clientId = clientId;
         this.clientVersion = clientVersion;
@@ -40,6 +56,11 @@ public final class SabrData implements Serializable {
     @Nonnull
     public String getUstreamerConfig() {
         return ustreamerConfig;
+    }
+
+    @Nullable
+    public PoTokenDiagnostics getProofDiagnostics() {
+        return proofDiagnostics;
     }
 
     public int getClientId() {

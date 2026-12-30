@@ -66,6 +66,7 @@ import org.schabi.newpipe.extractor.localization.Localization;
 import org.schabi.newpipe.extractor.localization.TimeAgoParser;
 import org.schabi.newpipe.extractor.localization.TimeAgoPatternsManager;
 import org.schabi.newpipe.extractor.services.youtube.InnertubeClientRequestInfo;
+import org.schabi.newpipe.extractor.services.youtube.PoTokenDiagnostics;
 import org.schabi.newpipe.extractor.services.youtube.PoTokenProvider;
 import org.schabi.newpipe.extractor.services.youtube.YoutubeJavaScriptPlayerManager;
 import org.schabi.newpipe.extractor.services.youtube.YoutubeMetaInfoHelper;
@@ -163,6 +164,8 @@ public class YoutubeStreamExtractor extends StreamExtractor {
     private static volatile PoTokenProvider webTokenProvider;
     @Nullable
     private PlayerResponseAndClientInfo webSabrResponse;
+    @Nullable
+    private PoTokenDiagnostics webProofDiagnostics;
     private WebSabrSession.Status webStatus = WebSabrSession.Status.NOT_REQUESTED;
     private WebSabrSession.Preparation preparation = WebSabrSession.Preparation.NOT_RUN;
     private long webMs = -1;
@@ -1011,7 +1014,8 @@ public class YoutubeStreamExtractor extends StreamExtractor {
 
         return new SabrData(ustreamerConfig,
                 Integer.parseInt(playerResponseAndClientInfo.clientInfo.clientId),
-                playerResponseAndClientInfo.clientInfo.clientVersion);
+                playerResponseAndClientInfo.clientInfo.clientVersion,
+                playerResponseAndClientInfo == webSabrResponse ? webProofDiagnostics : null);
     }
 
     @Nullable
@@ -1328,6 +1332,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
 
         final PoTokenProvider provider = webTokenProvider;
         webSabrResponse = null;
+        webProofDiagnostics = null;
         webStatus = WebSabrSession.Status.NOT_REQUESTED;
         preparation = WebSabrSession.Preparation.NOT_RUN;
         webMs = -1;
@@ -1506,6 +1511,7 @@ public class YoutubeStreamExtractor extends StreamExtractor {
             webSabrResponse = new PlayerResponseAndClientInfo(response, web.clientInfo,
                     web.deviceInfo, YoutubeParsingHelper.getOriginReferrerHeaders(
                             "https://www.youtube.com"), cpn, tokens.streamingDataPoToken);
+            webProofDiagnostics = tokens.streamingDiagnostics;
         }
         return response;
     }
