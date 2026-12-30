@@ -34,6 +34,10 @@ public final class PoTokenResult {
     @Nullable
     public final String streamingDataPoToken;
 
+    /** Optional local lifetime observations for the streaming proof, not an attestation. */
+    @Nullable
+    public final PoTokenDiagnostics streamingDiagnostics;
+
     /**
      * Construct a {@link PoTokenResult} instance.
      *
@@ -45,6 +49,14 @@ public final class PoTokenResult {
     public PoTokenResult(@Nonnull final String visitorData,
                          @Nonnull final String playerRequestPoToken,
                          @Nullable final String streamingDataPoToken) {
+        this(visitorData, playerRequestPoToken, streamingDataPoToken, null);
+    }
+
+    public PoTokenResult(@Nonnull final String visitorData,
+                         @Nonnull final String playerRequestPoToken,
+                         @Nullable final String streamingDataPoToken,
+                         @Nullable final PoTokenDiagnostics streamingDiagnostics) {
+        this.streamingDiagnostics = streamingDiagnostics;
         this.visitorData = Objects.requireNonNull(visitorData);
         this.playerRequestPoToken = Objects.requireNonNull(playerRequestPoToken);
         this.streamingDataPoToken = streamingDataPoToken;

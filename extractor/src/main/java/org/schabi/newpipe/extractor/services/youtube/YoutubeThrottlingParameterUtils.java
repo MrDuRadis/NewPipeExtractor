@@ -130,7 +130,8 @@ final class YoutubeThrottlingParameterUtils {
         // Assert the extracted deobfuscation function is valid
         JavaScript.compileOrThrow(deobfuscationFunction);
 
-        return buildHelperFunction(javaScriptPlayerCode, deobfuscationFunction);
+        // The wrapper invokes the function declared in the player code, not its body.
+        return buildHelperFunction(javaScriptPlayerCode, functionName);
     }
 
     /**

@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Locale;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 import static org.schabi.newpipe.extractor.utils.Utils.isNullOrEmpty;
 
@@ -147,6 +148,7 @@ public class StreamInfo extends Info {
                                        final StreamExtractor extractor) {
         try {
             streamInfo.setStreams(extractor.getStreams());
+            streamInfo.streamDiagnostics = extractor.getStreamDiagnostics();
         } catch (final Exception e) {
             streamInfo.addError(new ExtractionException("Couldn't get streams", e));
         }
@@ -347,6 +349,8 @@ public class StreamInfo extends Info {
 
     @Nonnull
     private List<Stream> streams = List.of();
+    @Nullable
+    private StreamExtractor.StreamDiagnostics streamDiagnostics;
 
     private List<InfoItem> relatedItems = List.of();
 
@@ -551,6 +555,13 @@ public class StreamInfo extends Info {
 
     public void setStreams(@Nonnull final List<Stream> streams) {
         this.streams = streams;
+        streamDiagnostics = null;
+    }
+
+    /** @return the optional stream outcome captured with this list of streams */
+    @Nullable
+    public StreamExtractor.StreamDiagnostics getStreamDiagnostics() {
+        return streamDiagnostics;
     }
 
     public List<InfoItem> getRelatedItems() {

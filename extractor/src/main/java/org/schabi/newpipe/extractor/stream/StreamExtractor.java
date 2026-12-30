@@ -316,6 +316,18 @@ public abstract class StreamExtractor extends Extractor {
         return List.of();
     }
 
+    /** Service-specific, immutable outcome of optional stream extraction. */
+    public interface StreamDiagnostics extends java.io.Serializable {
+    }
+
+    /**
+     * @return the outcome for this item after {@link #getStreams()}, if available
+     */
+    @Nullable
+    public StreamDiagnostics getStreamDiagnostics() {
+        return null;
+    }
+
     /**
      * Get the {@link StreamType}.
      *

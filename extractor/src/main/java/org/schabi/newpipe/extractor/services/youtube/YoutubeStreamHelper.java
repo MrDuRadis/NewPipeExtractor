@@ -42,32 +42,81 @@ public final class YoutubeStreamHelper {
             @Nonnull final Localization localization,
             @Nonnull final ContentCountry contentCountry,
             @Nonnull final String videoId) throws IOException, ExtractionException {
-        final InnertubeClientRequestInfo innertubeClientRequestInfo =
-                InnertubeClientRequestInfo.ofWebClient();
-        innertubeClientRequestInfo.clientInfo.clientVersion = getClientVersion();
-
+        final var web = InnertubeClientRequestInfo.ofWebClient();
+        web.clientInfo.clientVersion = getClientVersion();
         final Map<String, List<String>> headers = getYouTubeHeaders();
+        web.clientInfo.visitorData = YoutubeParsingHelper.getVisitorDataFromInnertube(
+                web, localization, contentCountry, headers, YOUTUBEI_V1_URL, null, false);
+        final JsonObject request = buildWebPlayerRequest(localization, contentCountry, videoId,
+                web, null, null, null);
+        return requestWebPlayer(localization, headers, request);
+    }
 
-        // We must always pass a valid visitorData to get valid player responses, which needs to be
-        // got from YouTube
-        innertubeClientRequestInfo.clientInfo.visitorData =
-                YoutubeParsingHelper.getVisitorDataFromInnertube(innertubeClientRequestInfo,
-                        localization, contentCountry, headers, YOUTUBEI_V1_URL, null, false);
+    /** Request WEB metadata and SABR in the same visitor session. */
+    @Nonnull
+    public static JsonObject getWebSabrPlayerResponse(
+            @Nonnull final Localization localization,
+            @Nonnull final ContentCountry contentCountry,
+            @Nonnull final String videoId,
+            @Nonnull final String version,
+            @Nonnull final String cpn,
+            @Nonnull final PoTokenResult tokens,
+            final int signatureTimestamp) throws IOException, ExtractionException {
+        final var web = InnertubeClientRequestInfo.ofWebClient();
+        web.clientInfo.clientVersion = version;
+        web.clientInfo.visitorData = tokens.visitorData;
+        final JsonObject request = buildWebPlayerRequest(localization, contentCountry, videoId,
+                web, cpn, tokens.playerRequestPoToken, signatureTimestamp);
+        return requestWebPlayer(localization, getYouTubeHeaders(), request);
+    }
 
-        final JsonBuilder<JsonObject> builder = prepareJsonBuilder(localization, contentCountry,
-                innertubeClientRequestInfo, null);
-
-        addVideoIdCpnAndOkChecks(builder, videoId, null);
-
-        final byte[] body = JsonWriter.string(builder.done())
-                .getBytes(StandardCharsets.UTF_8);
-
+    @Nonnull
+    private static JsonObject requestWebPlayer(
+            @Nonnull final Localization localization,
+            @Nonnull final Map<String, List<String>> headers,
+            @Nonnull final JsonObject request) throws IOException, ExtractionException {
+        final boolean playback = request.has("playbackContext");
+        final byte[] body = JsonWriter.string(request).getBytes(StandardCharsets.UTF_8);
         final String url = YOUTUBEI_V1_URL + PLAYER + "?" + DISABLE_PRETTY_PRINT_PARAMETER
-                + "&$fields=microformat,videoDetails.thumbnail.thumbnails,videoDetails.videoId";
+                + (!playback
+                ? "&$fields=microformat,videoDetails.thumbnail.thumbnails,videoDetails.videoId"
+                : "");
 
-        return JsonUtils.toJsonObject(getValidJsonResponseBody(
-                getDownloader().postWithContentTypeJson(
-                        url, headers, body, localization)));
+        final var response = getDownloader().postWithContentTypeJson(
+                url, headers, body, localization);
+        if (playback) {
+            // An error body may still contain valid-looking stream metadata.
+            response.ensureSuccessResponseCode();
+        }
+        return JsonUtils.toJsonObject(getValidJsonResponseBody(response));
+    }
+
+    @Nonnull
+    static JsonObject buildWebPlayerRequest(
+            @Nonnull final Localization localization,
+            @Nonnull final ContentCountry contentCountry,
+            @Nonnull final String videoId,
+            @Nonnull final InnertubeClientRequestInfo web,
+            @Nullable final String cpn,
+            @Nullable final String playerToken,
+            @Nullable final Integer signatureTimestamp) {
+        final JsonBuilder<JsonObject> builder = prepareJsonBuilder(localization, contentCountry,
+                web, null);
+        addVideoIdCpnAndOkChecks(builder, videoId, cpn);
+        if (playerToken != null) {
+            if (signatureTimestamp == null || signatureTimestamp <= 0) {
+                throw new IllegalArgumentException("Expected a WEB player timestamp");
+            }
+            // Restore the playback context used by NewPipeExtractor's full WEB client.
+            builder.object("playbackContext")
+                    .object("contentPlaybackContext")
+                    .value("signatureTimestamp", signatureTimestamp.intValue())
+                    .value("referer", "https://www.youtube.com/watch?v=" + videoId)
+                    .end().end();
+            builder.object("serviceIntegrityDimensions").value("poToken", playerToken).end();
+        }
+
+        return builder.done();
     }
 
     public static JsonObject getVisionOsPlayerResponse(@Nonnull final ContentCountry contentCountry,

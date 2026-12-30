@@ -106,6 +106,17 @@ public final class YoutubeSabrStream extends UriManifestStream implements BaseMu
         return null;
     }
 
+    @Nonnull
+    public SabrData getSabrData() {
+        return sabrData;
+    }
+
+    /** @return the optional token for the SABR request body. Never log it or add it to URLs. */
+    @Nullable
+    public String getPoToken() {
+        return poToken;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (!(o instanceof YoutubeSabrStream that) || !super.equals(o)) {
@@ -132,18 +143,6 @@ public final class YoutubeSabrStream extends UriManifestStream implements BaseMu
 
     @Override
     public String toString() {
-        return "YoutubeSabrStream{"
-                + "id=" + getId()
-                + ", name=" + getName()
-                + ", deliverySource=" + getDeliverySource()
-                + ", streamingProtcol=" + getStreamingProtocol()
-                + ", demuxedAudioStreams=" + audioStreams
-                + ", demuxedVideoStreams=" + videoStreams
-                + ", demuxedLiveSubtitlesStreams=" + liveSubtitlesStreams
-                + ", muxedStreams=" + getMuxedStreams()
-                + ", getAverageBitrate=" + getAverageBitrate()
-                + ", sabrData=" + sabrData
-                + ", poToken=" + poToken
-                + "}";
+        return "YoutubeSabrStream{id=" + getId() + ", sabrData=" + sabrData + "}";
     }
 }
