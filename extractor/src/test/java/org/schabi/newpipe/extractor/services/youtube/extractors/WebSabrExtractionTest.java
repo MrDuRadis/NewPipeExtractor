@@ -155,7 +155,8 @@ class WebSabrExtractionTest {
         assertEquals(expected, report.status());
         assertTrue(report.webMs() >= 0);
         if (expected == Status.URL_PREPARATION_FAILED) {
-            assertEquals(WebSabrSession.Preparation.PLAYER_ERROR, report.preparation());
+            assertEquals(WebSabrSession.Preparation.PLAYER_FUNCTION_EXTRACTION,
+                    report.preparation());
             assertTrue(report.prepareMs() >= 0);
             assertFalse(report.toString().contains("fixture"));
             assertFalse(report.toString().contains(VIDEO));
