@@ -225,6 +225,14 @@ class WebSabrExtractionTest {
     }
 
     @Test
+    void missingPlayerUrlSupportKeepsDirectStreamsAndSkipsTheRawEndpoint() throws Exception {
+        // The fixture player supplies a timestamp only.
+        web.getObject("streamingData").put("serverAbrStreamingUrl", SABR + "&n=fixture");
+        assertEquals(1, extract(VIDEO, Status.URL_PREPARATION_FAILED).size());
+        assertEquals(1, webRequests.size());
+    }
+
+    @Test
     void discardsExpiredEndpoint() throws Exception {
         web.getObject("streamingData").put("serverAbrStreamingUrl",
                 SABR.replace("4102444800", "1"));

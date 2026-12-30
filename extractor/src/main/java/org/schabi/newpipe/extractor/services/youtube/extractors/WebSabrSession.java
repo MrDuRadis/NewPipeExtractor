@@ -22,7 +22,8 @@ public final class WebSabrSession {
         LOGIN_REQUIRED_VERIFICATION, CONTENT_CHECK_REQUIRED, AGE_CHECK_REQUIRED,
         LIVE_STREAM_OFFLINE, UNPLAYABLE, UNPLAYABLE_CLIENT, UNPLAYABLE_REGION,
         UNPLAYABLE_TRY_LATER, PLAYER_ERROR, WRONG_VIDEO, NO_ENDPOINT, NO_CONFIG,
-        NO_FORMATS, INVALID_ENDPOINT, EXPIRED, NO_AUDIO, FORMAT_ERROR, AVAILABLE
+        NO_FORMATS, INVALID_ENDPOINT, EXPIRED, NO_AUDIO, FORMAT_ERROR, AVAILABLE,
+        URL_PREPARED, URL_PREPARATION_FAILED
     }
 
     private WebSabrSession() {
@@ -115,6 +116,39 @@ public final class WebSabrSession {
             return Status.UNPLAYABLE_TRY_LATER;
         }
         return Status.UNPLAYABLE;
+    }
+
+    // Check the existing player manager's result without rebuilding a signed query.
+    // The host, path and every unrelated query field must stay byte-for-byte identical.
+    static Status checkPreparedUrl(final String original, final String prepared) {
+        if (prepared == null || !trustedEndpoint(prepared)) {
+            return Status.URL_PREPARATION_FAILED;
+        }
+        final int query = original.indexOf('?');
+        if (query < 0) {
+            return original.equals(prepared) ? Status.AVAILABLE : Status.URL_PREPARATION_FAILED;
+        }
+        if (!prepared.startsWith(original.substring(0, query + 1))) {
+            return Status.URL_PREPARATION_FAILED;
+        }
+        final String[] before = original.substring(query + 1).split("&", -1);
+        final String[] after = prepared.substring(query + 1).split("&", -1);
+        if (before.length != after.length) {
+            return Status.URL_PREPARATION_FAILED;
+        }
+        boolean changed = false;
+        for (int i = 0; i < before.length; i++) {
+            if (before[i].equals("n") || before[i].startsWith("n=")) {
+                if (changed || before[i].length() <= 2 || !after[i].startsWith("n=")
+                        || after[i].length() <= 2 || before[i].equals(after[i])) {
+                    return Status.URL_PREPARATION_FAILED;
+                }
+                changed = true;
+            } else if (!before[i].equals(after[i])) {
+                return Status.URL_PREPARATION_FAILED;
+            }
+        }
+        return changed ? Status.URL_PREPARED : Status.AVAILABLE;
     }
 
     private static boolean trustedEndpoint(final String url) {

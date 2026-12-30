@@ -1031,7 +1031,24 @@ public class YoutubeStreamExtractor extends StreamExtractor {
         clients.forEach(playerResponseAndClientInfo -> {
             final JsonObject streamingData =
                     playerResponseAndClientInfo.playerResponse.getObject(STREAMING_DATA);
-            final String sabrStreamingUrl = streamingData.getString("serverAbrStreamingUrl");
+            final String rawUrl = streamingData.getString("serverAbrStreamingUrl");
+            final String sabrStreamingUrl;
+            if (sabrOnly) {
+                try {
+                    // Use the same player manager as regular streams, once for both tracks.
+                    sabrStreamingUrl = YoutubeJavaScriptPlayerManager
+                            .getUrlWithThrottlingParameterDeobfuscated(videoId, rawUrl);
+                    webStatus = WebSabrSession.checkPreparedUrl(rawUrl, sabrStreamingUrl);
+                } catch (final ParsingException e) {
+                    webStatus = WebSabrSession.Status.URL_PREPARATION_FAILED;
+                    return;
+                }
+                if (webStatus == WebSabrSession.Status.URL_PREPARATION_FAILED) {
+                    return;
+                }
+            } else {
+                sabrStreamingUrl = rawUrl;
+            }
 
             // These variables can't be initialized with null and modified to non-null values if
             // SABR data is not null due to the lambdas below, to avoid creating new variables, use

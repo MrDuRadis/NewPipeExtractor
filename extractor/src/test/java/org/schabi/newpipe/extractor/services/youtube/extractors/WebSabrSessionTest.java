@@ -33,6 +33,25 @@ class WebSabrSessionTest {
                 .done();
     }
 
+    @Test
+    void validatesOnlyTheExpectedPlayerUrlChange() {
+        final String original = ENDPOINT + "&n=sample&extra=a%2Bb";
+        final String prepared = ENDPOINT + "&n=result&extra=a%2Bb";
+        assertEquals(Status.AVAILABLE, WebSabrSession.checkPreparedUrl(ENDPOINT, ENDPOINT));
+        assertEquals(Status.URL_PREPARED, WebSabrSession.checkPreparedUrl(original, prepared));
+        assertEquals(Status.URL_PREPARED, WebSabrSession.checkPreparedUrl(
+                ENDPOINT.replace("expire=42", "n=sample"),
+                ENDPOINT.replace("expire=42", "n=result")));
+        for (final String invalid : new String[]{null, original, ENDPOINT,
+                prepared.replace("r1.", "r2."), prepared.replace("a%2Bb", "a+b"),
+                prepared.replace("result", ""), prepared + "&new=1"}) {
+            assertEquals(Status.URL_PREPARATION_FAILED,
+                    WebSabrSession.checkPreparedUrl(original, invalid));
+        }
+        assertEquals(Status.URL_PREPARATION_FAILED, WebSabrSession.checkPreparedUrl(
+                original + "&n=other", prepared + "&n=other"));
+    }
+
     private Status status;
 
     private PoTokenResult resolve(final PoTokenProvider provider) {
