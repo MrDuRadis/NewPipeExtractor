@@ -28,7 +28,14 @@ public final class PoTokenDiagnostics {
         this.localExpiryEpochMs = localExpiryEpochMs;
     }
 
-    /** Relative durations only; a negative remaining lifetime means locally expired. */
+    /**
+     * Relative durations only; a negative remaining lifetime means locally expired.
+     *
+     * @param origin whether the streaming proof was generated, reused or recovered
+     * @param ageMs monotonic milliseconds since generation, or -1 if unavailable
+     * @param localRemainingMs signed milliseconds to the local safety-margin deadline,
+     *                         or null if unavailable
+     */
     public record Snapshot(Origin origin, long ageMs, @Nullable Long localRemainingMs) {
     }
 
