@@ -3,6 +3,7 @@ package org.schabi.newpipe.extractor.services.youtube.extractors;
 import com.grack.nanojson.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.schabi.newpipe.extractor.services.youtube.PoTokenProvider;
+import org.schabi.newpipe.extractor.services.youtube.extractors.WebSabrSession.Preparation;
 import org.schabi.newpipe.extractor.services.youtube.extractors.WebSabrSession.Status;
 import org.schabi.newpipe.extractor.services.youtube.PoTokenResult;
 import org.schabi.newpipe.extractor.services.youtube.stream.SabrData;
@@ -37,19 +38,37 @@ class WebSabrSessionTest {
     void validatesOnlyTheExpectedPlayerUrlChange() {
         final String original = ENDPOINT + "&n=sample&extra=a%2Bb";
         final String prepared = ENDPOINT + "&n=result&extra=a%2Bb";
-        assertEquals(Status.AVAILABLE, WebSabrSession.checkPreparedUrl(ENDPOINT, ENDPOINT));
-        assertEquals(Status.URL_PREPARED, WebSabrSession.checkPreparedUrl(original, prepared));
-        assertEquals(Status.URL_PREPARED, WebSabrSession.checkPreparedUrl(
+        assertEquals(Preparation.NOT_NEEDED, WebSabrSession.checkPreparedUrl(ENDPOINT, ENDPOINT));
+        assertEquals(Preparation.PREPARED, WebSabrSession.checkPreparedUrl(original, prepared));
+        assertEquals(Preparation.PREPARED, WebSabrSession.checkPreparedUrl(
                 ENDPOINT.replace("expire=42", "n=sample"),
                 ENDPOINT.replace("expire=42", "n=result")));
-        for (final String invalid : new String[]{null, original, ENDPOINT,
-                prepared.replace("r1.", "r2."), prepared.replace("a%2Bb", "a+b"),
-                prepared.replace("result", ""), prepared + "&new=1"}) {
-            assertEquals(Status.URL_PREPARATION_FAILED,
+        assertEquals(Preparation.NO_RESULT, WebSabrSession.checkPreparedUrl(original, null));
+        assertEquals(Preparation.UNCHANGED, WebSabrSession.checkPreparedUrl(original, original));
+        assertEquals(Preparation.DESTINATION_CHANGED, WebSabrSession.checkPreparedUrl(
+                original, prepared.replace("r1.", "r2.")));
+        assertEquals(Preparation.INVALID_RESULT, WebSabrSession.checkPreparedUrl(
+                original, prepared.replace("result", "")));
+        for (final String invalid : new String[]{ENDPOINT, prepared.replace("a%2Bb", "a+b"),
+                prepared + "&new=1"}) {
+            assertEquals(Preparation.QUERY_CHANGED,
                     WebSabrSession.checkPreparedUrl(original, invalid));
         }
-        assertEquals(Status.URL_PREPARATION_FAILED, WebSabrSession.checkPreparedUrl(
+        assertEquals(Preparation.INVALID_INPUT, WebSabrSession.checkPreparedUrl(
                 original + "&n=other", prepared + "&n=other"));
+    }
+
+    @Test
+    void reportsOnlyFixedCategoriesForPlayerFailures() {
+        final var io = new java.io.IOException("private URL");
+        assertEquals(Preparation.PLAYER_IO, WebSabrSession.playerFailure(new Exception(io)));
+        assertEquals(Preparation.PLAYER_ERROR,
+                WebSabrSession.playerFailure(new Exception("token")));
+        for (final Preparation outcome : Preparation.values()) {
+            if (outcome != Preparation.PREPARED && outcome != Preparation.NOT_NEEDED) {
+                assertEquals(Status.URL_PREPARATION_FAILED, outcome.status());
+            }
+        }
     }
 
     private Status status;

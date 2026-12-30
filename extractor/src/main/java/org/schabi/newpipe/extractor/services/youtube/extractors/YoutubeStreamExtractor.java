@@ -117,6 +117,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import javax.annotation.Nonnull;
@@ -163,6 +164,9 @@ public class YoutubeStreamExtractor extends StreamExtractor {
     @Nullable
     private PlayerResponseAndClientInfo webSabrResponse;
     private WebSabrSession.Status webStatus = WebSabrSession.Status.NOT_REQUESTED;
+    private WebSabrSession.Preparation preparation = WebSabrSession.Preparation.NOT_RUN;
+    private long webMs = -1;
+    private long prepareMs = -1;
 
     private JsonObject mainPlayerResponse;
     private JsonObject nextResponse;
@@ -1017,6 +1021,8 @@ public class YoutubeStreamExtractor extends StreamExtractor {
             try {
                 // Keep optional WEB data out of direct URLs, legacy formats and manifests.
                 addAdaptiveStreams(streams, videoId, List.of(webSabrResponse), true);
+            } catch (final CancellationException cancelled) {
+                throw cancelled;
             } catch (final RuntimeException ignored) {
                 webStatus = WebSabrSession.Status.FORMAT_ERROR;
                 // A malformed optional format must not discard the primary client's streams.
@@ -1034,15 +1040,22 @@ public class YoutubeStreamExtractor extends StreamExtractor {
             final String rawUrl = streamingData.getString("serverAbrStreamingUrl");
             final String sabrStreamingUrl;
             if (sabrOnly) {
+                final long start = System.nanoTime();
                 try {
                     // Use the same player manager as regular streams, once for both tracks.
                     sabrStreamingUrl = YoutubeJavaScriptPlayerManager
                             .getUrlWithThrottlingParameterDeobfuscated(videoId, rawUrl);
-                    webStatus = WebSabrSession.checkPreparedUrl(rawUrl, sabrStreamingUrl);
-                } catch (final ParsingException e) {
-                    webStatus = WebSabrSession.Status.URL_PREPARATION_FAILED;
+                } catch (final CancellationException cancelled) {
+                    throw cancelled;
+                } catch (final ParsingException | RuntimeException error) {
+                    preparation = WebSabrSession.playerFailure(error);
+                    webStatus = preparation.status();
                     return;
+                } finally {
+                    prepareMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
                 }
+                preparation = WebSabrSession.checkPreparedUrl(rawUrl, sabrStreamingUrl);
+                webStatus = preparation.status();
                 if (webStatus == WebSabrSession.Status.URL_PREPARATION_FAILED) {
                     return;
                 }
@@ -1180,8 +1193,8 @@ public class YoutubeStreamExtractor extends StreamExtractor {
 
     @Nonnull
     @Override
-    public WebSabrSession.Status getStreamDiagnostics() {
-        return webStatus;
+    public WebSabrSession.Report getStreamDiagnostics() {
+        return new WebSabrSession.Report(webStatus, preparation, webMs, prepareMs);
     }
 
     @Nonnull
@@ -1314,11 +1327,19 @@ public class YoutubeStreamExtractor extends StreamExtractor {
         final PoTokenProvider provider = webTokenProvider;
         webSabrResponse = null;
         webStatus = WebSabrSession.Status.NOT_REQUESTED;
+        preparation = WebSabrSession.Preparation.NOT_RUN;
+        webMs = -1;
+        prepareMs = -1;
         playerResponseAndClientInfos.clear();
         fetchVisionOsClient(localization, contentCountry, videoId);
         setStreamType();
 
-        fetchWebClientMetadataAndSetThumbnails(localization, contentCountry, videoId, provider);
+        final long webStart = System.nanoTime();
+        try {
+            fetchWebClientMetadataAndSetThumbnails(localization, contentCountry, videoId, provider);
+        } finally {
+            webMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - webStart);
+        }
 
         final byte[] nextBody = JsonWriter.string(
                 prepareDesktopJsonBuilder(localization, contentCountry)

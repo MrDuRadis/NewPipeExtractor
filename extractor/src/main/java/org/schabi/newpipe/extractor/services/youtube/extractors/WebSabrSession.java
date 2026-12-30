@@ -26,6 +26,36 @@ public final class WebSabrSession {
         URL_PREPARED, URL_PREPARATION_FAILED
     }
 
+    /** Local preparation outcome, independent of media HTTP responses. */
+    public enum Preparation {
+        NOT_RUN, NOT_NEEDED, PREPARED, PLAYER_ERROR, PLAYER_IO, NO_RESULT, INVALID_RESULT,
+        DESTINATION_CHANGED, QUERY_CHANGED, INVALID_INPUT, UNCHANGED;
+
+        Status status() {
+            return switch (this) {
+                case PREPARED -> Status.URL_PREPARED;
+                case NOT_NEEDED -> Status.AVAILABLE;
+                default -> Status.URL_PREPARATION_FAILED;
+            };
+        }
+    }
+
+    /** Per-extraction snapshot. A duration of -1 indicates a stage that did not run. */
+    public record Report(Status status, Preparation preparation, long webMs, long prepareMs)
+            implements StreamExtractor.StreamDiagnostics {
+    }
+
+    static Preparation playerFailure(final Throwable error) {
+        Throwable cause = error;
+        for (int i = 0; i < 8 && cause != null; i++) {
+            if (cause instanceof java.io.IOException) {
+                return Preparation.PLAYER_IO;
+            }
+            cause = cause.getCause();
+        }
+        return Preparation.PLAYER_ERROR;
+    }
+
     private WebSabrSession() {
     }
 
@@ -120,35 +150,44 @@ public final class WebSabrSession {
 
     // Check the existing player manager's result without rebuilding a signed query.
     // The host, path and every unrelated query field must stay byte-for-byte identical.
-    static Status checkPreparedUrl(final String original, final String prepared) {
-        if (prepared == null || !trustedEndpoint(prepared)) {
-            return Status.URL_PREPARATION_FAILED;
+    static Preparation checkPreparedUrl(final String original, @Nullable final String prepared) {
+        if (prepared == null || prepared.isEmpty()) {
+            return Preparation.NO_RESULT;
+        }
+        if (!trustedEndpoint(prepared)) {
+            return Preparation.INVALID_RESULT;
         }
         final int query = original.indexOf('?');
         if (query < 0) {
-            return original.equals(prepared) ? Status.AVAILABLE : Status.URL_PREPARATION_FAILED;
+            return original.equals(prepared)
+                    ? Preparation.NOT_NEEDED : Preparation.DESTINATION_CHANGED;
         }
         if (!prepared.startsWith(original.substring(0, query + 1))) {
-            return Status.URL_PREPARATION_FAILED;
+            return Preparation.DESTINATION_CHANGED;
         }
         final String[] before = original.substring(query + 1).split("&", -1);
         final String[] after = prepared.substring(query + 1).split("&", -1);
         if (before.length != after.length) {
-            return Status.URL_PREPARATION_FAILED;
+            return Preparation.QUERY_CHANGED;
         }
         boolean changed = false;
         for (int i = 0; i < before.length; i++) {
             if (before[i].equals("n") || before[i].startsWith("n=")) {
-                if (changed || before[i].length() <= 2 || !after[i].startsWith("n=")
-                        || after[i].length() <= 2 || before[i].equals(after[i])) {
-                    return Status.URL_PREPARATION_FAILED;
+                if (changed || before[i].length() <= 2) {
+                    return Preparation.INVALID_INPUT;
+                }
+                if (!after[i].startsWith("n=") || after[i].length() <= 2) {
+                    return Preparation.INVALID_RESULT;
+                }
+                if (before[i].equals(after[i])) {
+                    return Preparation.UNCHANGED;
                 }
                 changed = true;
             } else if (!before[i].equals(after[i])) {
-                return Status.URL_PREPARATION_FAILED;
+                return Preparation.QUERY_CHANGED;
             }
         }
-        return changed ? Status.URL_PREPARED : Status.AVAILABLE;
+        return changed ? Preparation.PREPARED : Preparation.NOT_NEEDED;
     }
 
     private static boolean trustedEndpoint(final String url) {

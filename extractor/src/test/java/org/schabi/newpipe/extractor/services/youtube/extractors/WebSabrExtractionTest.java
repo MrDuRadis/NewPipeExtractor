@@ -150,7 +150,22 @@ class WebSabrExtractionTest {
         final var extractor = YouTube.getStreamExtractor("https://www.youtube.com/watch?v=" + id);
         extractor.fetchPage();
         final var streams = extractor.getStreams();
-        assertEquals(expected, extractor.getStreamDiagnostics());
+        final var report = assertInstanceOf(WebSabrSession.Report.class,
+                extractor.getStreamDiagnostics());
+        assertEquals(expected, report.status());
+        assertTrue(report.webMs() >= 0);
+        if (expected == Status.URL_PREPARATION_FAILED) {
+            assertEquals(WebSabrSession.Preparation.PLAYER_ERROR, report.preparation());
+            assertTrue(report.prepareMs() >= 0);
+            assertFalse(report.toString().contains("fixture"));
+            assertFalse(report.toString().contains(VIDEO));
+        } else if (expected == Status.AVAILABLE) {
+            assertEquals(WebSabrSession.Preparation.NOT_NEEDED, report.preparation());
+            assertTrue(report.prepareMs() >= 0);
+        } else if (expected == Status.UNPLAYABLE || expected == Status.NO_PROVIDER) {
+            assertEquals(WebSabrSession.Preparation.NOT_RUN, report.preparation());
+            assertEquals(-1L, report.prepareMs());
+        }
         final var first = assertInstanceOf(HttpDeliverySource.class,
                 streams.get(0).getDeliverySource());
         assertEquals(HttpDeliverySource.HttpMethod.GET, first.getHttpMethod());
