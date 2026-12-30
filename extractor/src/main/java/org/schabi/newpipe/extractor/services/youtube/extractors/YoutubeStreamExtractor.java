@@ -1014,6 +1014,28 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                 playerResponseAndClientInfo.clientInfo.clientVersion);
     }
 
+    @Nullable
+    private String prepareWebUrl(final String videoId, final String rawUrl) {
+        final long start = System.nanoTime();
+        final String result;
+        try {
+            // Use the same player manager as regular streams, once for both tracks.
+            result = YoutubeJavaScriptPlayerManager
+                    .getUrlWithThrottlingParameterDeobfuscated(videoId, rawUrl);
+        } catch (final CancellationException cancelled) {
+            throw cancelled;
+        } catch (final ParsingException | RuntimeException error) {
+            preparation = WebSabrSession.playerFailure(error);
+            webStatus = preparation.status();
+            return null;
+        } finally {
+            prepareMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        }
+        preparation = WebSabrSession.checkPreparedUrl(rawUrl, result);
+        webStatus = preparation.status();
+        return webStatus == WebSabrSession.Status.URL_PREPARATION_FAILED ? null : result;
+    }
+
     private void addAdaptiveStreams(@Nonnull final List<Stream> streams,
                                     @Nonnull final String videoId) {
         addAdaptiveStreams(streams, videoId, playerResponseAndClientInfos, false);
@@ -1038,29 +1060,9 @@ public class YoutubeStreamExtractor extends StreamExtractor {
             final JsonObject streamingData =
                     playerResponseAndClientInfo.playerResponse.getObject(STREAMING_DATA);
             final String rawUrl = streamingData.getString("serverAbrStreamingUrl");
-            final String sabrStreamingUrl;
-            if (sabrOnly) {
-                final long start = System.nanoTime();
-                try {
-                    // Use the same player manager as regular streams, once for both tracks.
-                    sabrStreamingUrl = YoutubeJavaScriptPlayerManager
-                            .getUrlWithThrottlingParameterDeobfuscated(videoId, rawUrl);
-                } catch (final CancellationException cancelled) {
-                    throw cancelled;
-                } catch (final ParsingException | RuntimeException error) {
-                    preparation = WebSabrSession.playerFailure(error);
-                    webStatus = preparation.status();
-                    return;
-                } finally {
-                    prepareMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-                }
-                preparation = WebSabrSession.checkPreparedUrl(rawUrl, sabrStreamingUrl);
-                webStatus = preparation.status();
-                if (webStatus == WebSabrSession.Status.URL_PREPARATION_FAILED) {
-                    return;
-                }
-            } else {
-                sabrStreamingUrl = rawUrl;
+            final String sabrStreamingUrl = sabrOnly ? prepareWebUrl(videoId, rawUrl) : rawUrl;
+            if (sabrOnly && sabrStreamingUrl == null) {
+                return;
             }
 
             // These variables can't be initialized with null and modified to non-null values if

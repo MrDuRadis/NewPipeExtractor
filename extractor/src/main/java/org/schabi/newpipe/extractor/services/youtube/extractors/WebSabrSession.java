@@ -40,7 +40,14 @@ public final class WebSabrSession {
         }
     }
 
-    /** Per-extraction snapshot. A duration of -1 indicates a stage that did not run. */
+    /**
+     * Per-extraction snapshot. A duration of -1 indicates a stage that did not run.
+     *
+     * @param status final optional WEB stream outcome
+     * @param preparation result of the local media URL preparation stage
+     * @param webMs duration of the WEB metadata path in milliseconds
+     * @param prepareMs duration of the player manager call in milliseconds
+     */
     public record Report(Status status, Preparation preparation, long webMs, long prepareMs)
             implements StreamExtractor.StreamDiagnostics {
     }
